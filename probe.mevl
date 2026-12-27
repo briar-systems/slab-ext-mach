@@ -1,0 +1,295 @@
+# shared Mach compiler and workspace probing helpers
+
+use slab.file
+use slab.process
+use slab.session
+use std.math
+use std.text
+
+# embedded compiler skill topics exposed alongside the core topic
+var SKILL_TOPICS: []str = ["cli", "std", "comptime", "asm", "ffi", "secrecy", "gpu"]
+
+# brief descriptions for each skill topic shown in the sidebar view
+var SKILL_DESCRIPTIONS: rec = {
+    core: "Core language rules, types, ownership, and pitfalls",
+    cli: "Compiler commands, selectors, and mach.toml manifest",
+    std: "Standard library conventions and module layout",
+    comptime: "Generics, type parameters, packs, and $if/$each",
+    asm: "Inline assembly blocks and target ISA rules",
+    ffi: "Foreign function interfaces, conventions, and linking",
+    secrecy: "Secret types, constant-time rules, and zeroization",
+    gpu: "GPU shader stages and SPIR-V target rules"
+}
+
+# cached compiler probe results keyed by compiler setting string
+var probe_cache: rec = {}
+
+# read the configured Mach compiler executable string
+# ---
+# ret: trimmed compiler executable name or path
+fun compiler_exe() str do
+    var raw: any = session.setting("compiler")
+    if not (raw is str) or text.trim(raw as str) == "" do
+        fail "mach.compiler setting must not be empty"
+    end
+    ret text.trim(raw as str)
+end
+
+# read an optional text setting trimmed of surrounding whitespace
+# ---
+# name: setting name
+# ret:  trimmed text value, or "" when unset
+fun setting_text(name: str) str do
+    var raw: any = session.setting(name)
+    if raw is str do
+        ret text.trim(raw as str)
+    end
+    ret ""
+end
+
+# convert a numeric value to int when whole, or return fallback
+# ---
+# value:    input value
+# fallback: default integer when value is not numeric
+# ret:      converted integer
+fun to_int(value: any, fallback: int = 0) int do
+    if value is int do
+        ret value
+    end
+    if value is num and math.floor(value) == value do
+        ret value as int
+    end
+    ret fallback
+end
+
+# check whether mach.toml exists in the workspace root
+# ---
+# ret: true when mach.toml is present
+fun has_manifest() bool do
+    ret file.hash("mach.toml") != nil
+end
+
+# check whether any .mach source files exist in the workspace
+# ---
+# ret: true when at least one .mach file is found
+fun has_mach_files() bool do
+    var found: rec = {}
+    var failure: err = try do
+        found = file.find(".", { name: "*.mach", git: true, most: 1 })
+    end
+    if failure != nil do
+        ret false
+    end
+    ret (found.files as []any).len > 0
+end
+
+# check whether the workspace is a Mach project or holds Mach sources
+# ---
+# ret: true when mach.toml or a .mach file is present
+fun is_mach_workspace() bool do
+    ret has_manifest() or has_mach_files()
+end
+
+# extract the first non-empty line from command output
+# ---
+# raw: raw command output text
+# ret: first non-empty trimmed line, or ""
+fun first_line(raw: str) str do
+    for line in text.split(raw, "\n") do
+        var trimmed: str = text.trim(line)
+        if trimmed != "" do
+            ret trimmed
+        end
+    end
+    ret ""
+end
+
+# clear cached compiler probes, optionally for a single compiler string
+# ---
+# compiler: compiler executable string, or "" to clear all cached probes
+fun clear_probe_cache(compiler: str = "") do
+    if compiler == "" do
+        probe_cache = {}
+        ret
+    end
+    probe_cache[compiler] = nil
+end
+
+# probe the installed compiler version and mach skill support once per compiler string
+# ---
+# compiler: compiler executable name or path
+# force:    true to bypass any cached result
+# ret:      { compiler, available, version, has_skill, error }
+fun probe_compiler(compiler: str, force: bool = false) rec do
+    if not force and probe_cache[compiler] != nil do
+        ret probe_cache[compiler] as rec
+    end
+
+    var result: rec = {
+        compiler: compiler,
+        available: false,
+        version: "",
+        has_skill: false,
+        error: ""
+    }
+
+    var ver_out: rec = {}
+    var ver_err: err = try do
+        ver_out = process.read([compiler, "--version"], 10)
+    end
+    if ver_err != nil do
+        result.error = ver_err.message
+        probe_cache[compiler] = result
+        ret result
+    end
+    if ver_out.ended != "exit" do
+        result.error = "compiler version check ended with {ver_out.ended}"
+        probe_cache[compiler] = result
+        ret result
+    end
+    if (ver_out.code as int) != 0 do
+        var detail: str = text.trim(ver_out.output or "")
+        if detail == "" do
+            detail = "exit code {ver_out.code}"
+        end
+        result.error = detail
+        probe_cache[compiler] = result
+        ret result
+    end
+
+    result.available = true
+    result.version = first_line(ver_out.output or "")
+
+    var skill_out: rec = {}
+    var skill_err: err = try do
+        skill_out = process.read([compiler, "skill", "--help"], 10)
+    end
+    if skill_err == nil and skill_out.ended == "exit" and (skill_out.code as int) == 0 do
+        result.has_skill = true
+    end
+
+    probe_cache[compiler] = result
+    ret result
+end
+
+# run a read-only compiler invocation with process.read
+# ---
+# args:        compiler subcommand arguments (without executable)
+# timeout_sec: timeout in seconds
+# ret:         { ok, code, ended, output, command, error }
+fun run_compiler(args: []str, timeout_sec: num = 30) rec do
+    var compiler: str = compiler_exe()
+    var cmd: []str = [compiler]
+    for a in args do
+        cmd.push(a)
+    end
+
+    var out: rec = {}
+    var failure: err = try do
+        out = process.read(cmd, timeout_sec)
+    end
+    if failure != nil do
+        ret {
+            ok: false,
+            code: -1,
+            ended: "error",
+            output: "",
+            command: cmd,
+            error: "failed to run \"{text.join(cmd, " ")}\": {failure.message}"
+        }
+    end
+
+    var code: int = to_int(out.code, -1)
+    var ended: str = out.ended or ""
+    var output: str = out.output or ""
+    var ok: bool = ended == "exit" and code == 0
+    var err_msg: str = ""
+    if not ok do
+        if ended != "exit" do
+            err_msg = "command ended with {ended}"
+        end
+        or do
+            err_msg = "exit code {code}"
+        end
+    end
+
+    ret {
+        ok: ok,
+        code: code,
+        ended: ended,
+        output: output,
+        command: cmd,
+        error: err_msg
+    }
+end
+
+# read embedded skill documentation from the compiler
+# ---
+# topic: optional skill topic or topic/reference, or "" for core
+# ret:   { ok, text, error }
+fun skill_read(topic: str = "") rec do
+    var clean: str = text.trim(topic)
+    var args: []str = ["skill"]
+    if clean != "" and clean != "core" do
+        args.push(clean)
+    end
+
+    var res: rec = run_compiler(args, 15)
+    if not res.ok do
+        var body: str = text.trim(res.output as str)
+        var reason: str = res.error as str
+        if body != "" do
+            reason = "{reason}: {body}"
+        end
+        ret { ok: false, text: "", error: "mach skill failed ({reason}). Ensure mach is installed and supports \"mach skill\"." }
+    end
+    ret { ok: true, text: res.output, error: "" }
+end
+
+# read project info output from mach project info
+# ---
+# target:  optional target selector override
+# profile: optional profile selector override
+# ret:     run_compiler result
+fun project_info_read(target: str = "", profile: str = "") rec do
+    var args: []str = ["project", "info", "."]
+    if target != "" do
+        args.push("-t")
+        args.push(target)
+    end
+    if profile != "" do
+        args.push("-p")
+        args.push(profile)
+    end
+    ret run_compiler(args, 15)
+end
+
+# read declared dependencies from mach dep list
+# ---
+# ret: run_compiler result
+fun dep_list_read() rec do
+    ret run_compiler(["dep", "list", "."], 15)
+end
+
+# read supported compiler targets from mach info targets
+# ---
+# ret: run_compiler result
+fun targets_info_read() rec do
+    ret run_compiler(["info", "targets"], 15)
+end
+
+# format a compiler run result with command header and exit status
+# ---
+# res: result returned by run_compiler
+# ret: formatted text
+fun format_command_result(res: rec) str do
+    var cmd_line: str = text.join(res.command as []str, " ")
+    if res.ended == "error" do
+        ret "$ {cmd_line}\nerror: {res.error}"
+    end
+    var body: str = text.trim(res.output as str)
+    if body == "" do
+        body = "(no output)"
+    end
+    ret "$ {cmd_line}\nexit: {res.code} ({res.ended})\n\n{body}"
+end

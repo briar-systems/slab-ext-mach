@@ -1,0 +1,74 @@
+# context.section.mach role implementation for Mach workspaces
+
+use probe
+use slab.session
+use std.text
+
+# format the compiler version and skill capability status line
+# ---
+# info: result record from probe.probe_compiler
+# ret:  concise status text
+fun compiler_status_line(info: rec) str do
+    if not info.available do
+        ret "Compiler: `{info.compiler}` is unavailable ({info.error}). Install Mach or update the `mach.compiler` setting."
+    end
+    if not info.has_skill do
+        ret "Compiler: `{info.compiler}` ({info.version}), warning: `mach skill` is not supported by this compiler version."
+    end
+    ret "Compiler: `{info.compiler}` ({info.version})"
+end
+
+# build the Mach workspace system prompt section when active in a Mach project
+# ---
+# input: { folder, model, tools }
+# ret:   { heading, text }, or nil outside Mach workspaces or when disabled
+fun build_section(input: any) any do
+    if session.setting("inject_context") != true do
+        ret nil
+    end
+    if not probe.is_mach_workspace() do
+        ret nil
+    end
+
+    var compiler: str = probe.compiler_exe()
+    var info: rec = probe.probe_compiler(compiler)
+    var has_manifest: bool = probe.has_manifest()
+
+    var lines: []str = [compiler_status_line(info)]
+
+    var ws_parts: []str = []
+    if has_manifest do
+        ws_parts.push("`mach.toml` present")
+    end
+    or do
+        ws_parts.push("`.mach` files found without `mach.toml`")
+    end
+
+    var target: str = probe.setting_text("target")
+    var profile: str = probe.setting_text("profile")
+    var artifact: str = probe.setting_text("artifact")
+    if target != "" do
+        ws_parts.push("target `{target}`")
+    end
+    if profile != "" do
+        ws_parts.push("profile `{profile}`")
+    end
+    if artifact != "" do
+        ws_parts.push("artifact `{artifact}`")
+    end
+    lines.push("Project: {text.join(ws_parts, ", ")}")
+
+    lines.push("Skills: call `mach_skill` before writing or reviewing `.mach` source or `mach.toml`. Omit `topic` for the core guide, or pass one of `cli`, `std`, `comptime`, `asm`, `ffi`, `secrecy`, `gpu` (or `topic/reference` such as `cli/manifest`).")
+
+    if session.setting("lsp_enabled") == true do
+        lines.push("LSP: `{compiler} lsp` is registered for `.mach` files via `lsp_diagnostics`, `lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_symbols`, and `lsp_rename_preview`.")
+    end
+    or do
+        lines.push("LSP: disabled (`mach.lsp_enabled` is false).")
+    end
+
+    ret {
+        heading: "## Mach Workspace",
+        text: text.join(lines, "\n")
+    }
+end

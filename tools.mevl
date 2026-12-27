@@ -1,0 +1,220 @@
+# read-only Mach compiler tools (mach_skill, mach_info, mach_help, mach_check)
+
+use probe
+use std.list
+use std.text
+
+# allowed values for mach_info's what parameter
+var INFO_MODES: []str = ["all", "version", "project", "targets", "deps"]
+
+# extract an optional string argument from a tool input record
+# ---
+# input: tool input record or nil
+# key:   field name to inspect
+# ret:   trimmed string value, or "" when nil
+fun optional_str(input: any, key: str) str do
+    if input == nil do
+        ret ""
+    end
+    if not (input is rec) do
+        fail "tool input must be an object"
+    end
+    var raw: any = (input as rec)[key]
+    if raw == nil do
+        ret ""
+    end
+    if not (raw is str) do
+        fail "{key} must be a string"
+    end
+    ret text.trim(raw as str)
+end
+
+# tool.mach_skill: read embedded compiler skill documentation
+# ---
+# input: { topic }
+# ret:   skill documentation text
+fun skill_tool(input: any) any do
+    var topic: str = optional_str(input, "topic")
+    var res: rec = probe.skill_read(topic)
+    if not res.ok do
+        fail res.error as str
+    end
+    ret res.text
+end
+
+# format one info subsection, preserving non-fatal errors cleanly
+# ---
+# title: subsection heading
+# res:   run_compiler result
+# ret:   formatted section text
+fun format_info_section(title: str, res: rec) str do
+    if res.ended == "error" do
+        ret "## {title}\n{res.error}"
+    end
+    var body: str = text.trim(res.output as str)
+    if body == "" do
+        body = "(no output)"
+    end
+    if not res.ok do
+        ret "## {title}\nexit {res.code}: {body}"
+    end
+    ret "## {title}\n{body}"
+end
+
+# tool.mach_info: inspect Mach version, project metadata, dependencies, and targets
+# ---
+# input: { what }
+# ret:   formatted inspection text
+fun info_tool(input: any) any do
+    var what: str = optional_str(input, "what")
+    if what == "" do
+        what = "all"
+    end
+    if list.find(INFO_MODES, what) == 0 do
+        fail "unknown what \"{what}\" (expected one of: {text.join(INFO_MODES, ", ")})"
+    end
+
+    var target: str = probe.setting_text("target")
+    var profile: str = probe.setting_text("profile")
+    var has_manifest: bool = probe.has_manifest()
+
+    if what == "version" do
+        var res: rec = probe.run_compiler(["--version"], 10)
+        if not res.ok do
+            fail res.error as str
+        end
+        ret text.trim(res.output as str)
+    end
+
+    if what == "project" do
+        if not has_manifest do
+            ret "No mach.toml found in workspace."
+        end
+        var res: rec = probe.project_info_read(target, profile)
+        if res.ended == "error" do
+            fail res.error as str
+        end
+        ret probe.format_command_result(res)
+    end
+
+    if what == "deps" do
+        if not has_manifest do
+            ret "No mach.toml found in workspace."
+        end
+        var res: rec = probe.dep_list_read()
+        if res.ended == "error" do
+            fail res.error as str
+        end
+        ret probe.format_command_result(res)
+    end
+
+    if what == "targets" do
+        var res: rec = probe.targets_info_read()
+        if res.ended == "error" do
+            fail res.error as str
+        end
+        ret text.trim(res.output as str)
+    end
+
+    var sections: []str = []
+    var ver_res: rec = probe.run_compiler(["--version"], 10)
+    if ver_res.ended == "error" do
+        fail ver_res.error as str
+    end
+    sections.push(format_info_section("Version", ver_res))
+
+    if has_manifest do
+        sections.push(format_info_section("Project", probe.project_info_read(target, profile)))
+        sections.push(format_info_section("Dependencies", probe.dep_list_read()))
+    end
+    or do
+        sections.push("## Project\nNo mach.toml found in workspace.")
+    end
+
+    sections.push(format_info_section("Targets", probe.targets_info_read()))
+    ret text.join(sections, "\n\n")
+end
+
+# tool.mach_help: read compiler CLI help
+# ---
+# input: { command }
+# ret:   help output text
+fun help_tool(input: any) any do
+    var command: str = optional_str(input, "command")
+    var args: []str = ["--help"]
+    if command != "" do
+        args = ["help", command]
+    end
+    var res: rec = probe.run_compiler(args, 10)
+    if res.ended == "error" do
+        fail res.error as str
+    end
+    if not res.ok do
+        fail probe.format_command_result(res)
+    end
+    ret text.trim(res.output as str)
+end
+
+# run mach check and return the raw run_compiler result
+# ---
+# path:     optional single .mach file path for --syntax
+# target:   optional target selector override
+# profile:  optional profile selector override
+# artifact: optional artifact selector override
+# ret:      run_compiler result
+fun run_check(path: str = "", target: str = "", profile: str = "", artifact: str = "") rec do
+    var clean_path: str = text.trim(path)
+    if clean_path != "" do
+        ret probe.run_compiler(["check", "--syntax", clean_path], 60)
+    end
+
+    if not probe.has_manifest() do
+        fail "no mach.toml found in workspace. pass path to syntax-check a single .mach file"
+    end
+
+    var eff_target: str = text.trim(target)
+    if eff_target == "" do
+        eff_target = probe.setting_text("target")
+    end
+    var eff_profile: str = text.trim(profile)
+    if eff_profile == "" do
+        eff_profile = probe.setting_text("profile")
+    end
+    var eff_artifact: str = text.trim(artifact)
+    if eff_artifact == "" do
+        eff_artifact = probe.setting_text("artifact")
+    end
+
+    var args: []str = ["check", "."]
+    if eff_target != "" do
+        args.push("-t")
+        args.push(eff_target)
+    end
+    if eff_profile != "" do
+        args.push("-p")
+        args.push(eff_profile)
+    end
+    if eff_artifact != "" do
+        args.push("-a")
+        args.push(eff_artifact)
+    end
+
+    ret probe.run_compiler(args, 120)
+end
+
+# tool.mach_check: type-check a Mach project or syntax-check one .mach file
+# ---
+# input: { path, target, profile, artifact }
+# ret:   formatted compiler check output and exit status
+fun check_tool(input: any) any do
+    var path: str = optional_str(input, "path")
+    var target: str = optional_str(input, "target")
+    var profile: str = optional_str(input, "profile")
+    var artifact: str = optional_str(input, "artifact")
+
+    var res: rec = run_check(path, target, profile, artifact)
+    if res.ended == "error" do
+        fail res.error as str
+    end
+    ret probe.format_command_result(res)
+end

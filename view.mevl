@@ -1,0 +1,429 @@
+# sidebar view (view.mach) and /mach command implementation
+
+use probe
+use slab.journal
+use slab.session
+use slab.view
+use std.text
+use tools
+
+# cached project summary for the sidebar item, cleared on recheck/check/setting changes
+var project_cache: any = nil
+
+# last check result triggered from the view action
+var last_check: any = nil
+
+# parse project id and dependency count lines from mach project info and mach dep list
+# ---
+# force: true to refresh the cached summary
+# ret:   { id, summary, deps_count, project_text, deps_text } or nil when no mach.toml exists
+fun read_project_summary(force: bool = false) any do
+    if not probe.has_manifest() do
+        project_cache = nil
+        ret nil
+    end
+    if not force and project_cache != nil do
+        ret project_cache
+    end
+
+    var info_res: rec = probe.project_info_read(probe.setting_text("target"), probe.setting_text("profile"))
+    var deps_res: rec = probe.dep_list_read()
+
+    var project_id: str = "mach.toml"
+    var project_text: str = ""
+    if info_res.ended == "error" do
+        project_text = info_res.error as str
+    end
+    or do
+        project_text = text.trim(info_res.output as str)
+        for line in text.split(project_text, "\n") do
+            var trimmed: str = text.trim(line)
+            if text.starts(trimmed, "id") do
+                var rest: str = text.trim(trimmed[3..])
+                if rest != "" do
+                    project_id = rest
+                end
+                brk
+            end
+        end
+    end
+
+    var deps_count: int = 0
+    var deps_text: str = ""
+    if deps_res.ended == "error" do
+        deps_text = deps_res.error as str
+    end
+    or do
+        deps_text = text.trim(deps_res.output as str)
+        for line in text.split(deps_text, "\n") do
+            var trimmed: str = text.trim(line)
+            if trimmed != "" and not text.starts(trimmed, "dependency") and not text.starts(trimmed, "no dependencies") do
+                deps_count = deps_count + 1
+            end
+        end
+    end
+
+    project_cache = {
+        id: project_id,
+        summary: "{deps_count} deps",
+        deps_count: deps_count,
+        project_text: project_text,
+        deps_text: deps_text
+    }
+    ret project_cache
+end
+
+# clear cached project metadata so the next view refresh reads current manifest/deps
+fun clear_project_cache() do
+    project_cache = nil
+end
+
+# view.mach list callback
+# ---
+# ret: { sum, items } for the Mach sidebar view
+fun mach_list() any do
+    var compiler: str = probe.compiler_exe()
+    var comp_info: rec = probe.probe_compiler(compiler)
+
+    var comp_value: str = "missing"
+    var comp_fg: str = "bad"
+    var comp_about: str = comp_info.error as str
+    var sum_text: str = "missing"
+    if comp_info.available do
+        comp_value = comp_info.version as str
+        comp_fg = "good"
+        sum_text = comp_info.version as str
+        if comp_info.has_skill do
+            comp_about = "{compiler} (skills available)"
+        end
+        or do
+            comp_fg = "warn"
+            comp_about = "{compiler} (mach skill unavailable)"
+        end
+    end
+
+    var items: []any = [{
+        id: "compiler",
+        label: "Compiler",
+        value: comp_value,
+        fg: comp_fg,
+        about: comp_about,
+        has_details: true,
+        actions: [{ id: "recheck", label: "Re-check", about: "Re-probe compiler version and capabilities" }]
+    }]
+
+    var proj: any = read_project_summary(false)
+    if proj != nil do
+        var proj_fg: str = "accent"
+        var proj_value: str = proj.id as str
+        if last_check != nil do
+            if last_check.ok do
+                proj_fg = "good"
+                proj_value = "{proj.id} (ok)"
+            end
+            or do
+                proj_fg = "bad"
+                proj_value = "{proj.id} (exit {last_check.code})"
+            end
+        end
+        items.push({
+            id: "project",
+            label: "Project",
+            value: proj_value,
+            fg: proj_fg,
+            about: proj.summary as str,
+            has_details: true,
+            actions: [{ id: "check", label: "Check project", about: "Run mach check on the workspace" }]
+        })
+    end
+
+    var lsp_on: bool = session.setting("lsp_enabled") == true
+    var lsp_value: str = "disabled"
+    var lsp_fg: str = "muted"
+    if lsp_on do
+        lsp_value = "enabled"
+        lsp_fg = "good"
+    end
+    items.push({
+        id: "lsp",
+        label: "LSP",
+        value: lsp_value,
+        fg: lsp_fg,
+        about: "{compiler} lsp ({session.setting("lsp_timeout")}s timeout)",
+        has_details: true
+    })
+
+    items.push({ kind: "title", label: "Skills" })
+
+    var topics: []str = ["core"]
+    for t in probe.SKILL_TOPICS do
+        topics.push(t)
+    end
+    for topic in topics do
+        var desc: str = probe.SKILL_DESCRIPTIONS[topic] or ""
+        items.push({
+            id: "skill:{topic}",
+            label: topic,
+            value: "skill",
+            about: desc,
+            has_details: true
+        })
+    end
+
+    ret { sum: sum_text, items: items }
+end
+
+# build details for the compiler item
+# ---
+# ret: details record
+fun compiler_details() any do
+    var compiler: str = probe.compiler_exe()
+    var comp_info: rec = probe.probe_compiler(compiler)
+    var status_val: str = "unavailable"
+    var status_fg: str = "bad"
+    if comp_info.available do
+        status_val = "available"
+        status_fg = "good"
+    end
+
+    var skill_val: str = "no"
+    if comp_info.has_skill do
+        skill_val = "yes"
+    end
+
+    var items: []any = [
+        { kind: "fact", label: "Executable", value: compiler },
+        { kind: "fact", label: "Status", value: status_val, fg: status_fg },
+        { kind: "fact", label: "Version", value: comp_info.version or "(unknown)" },
+        { kind: "fact", label: "mach skill", value: skill_val }
+    ]
+    if (comp_info.error or "") != "" do
+        items.push({ kind: "fact", label: "Error", value: comp_info.error, fg: "bad" })
+    end
+
+    ret {
+        title: "Mach Compiler",
+        items: items,
+        actions: [{ id: "recheck", label: "Re-check", about: "Re-probe compiler version and capabilities" }]
+    }
+end
+
+# build details for the project item
+# ---
+# ret: details record, or nil when no mach.toml exists
+fun project_details() any do
+    var proj: any = read_project_summary(true)
+    if proj == nil do
+        ret nil
+    end
+
+    var items: []any = [
+        { kind: "fact", label: "Project", value: proj.id },
+        { kind: "fact", label: "Target setting", value: probe.setting_text("target") or "Manifest default" },
+        { kind: "fact", label: "Profile setting", value: probe.setting_text("profile") or "Manifest default" },
+        { kind: "fact", label: "Artifact setting", value: probe.setting_text("artifact") or "Manifest default" }
+    ]
+
+    if (proj.project_text or "") != "" do
+        items.push({ kind: "title", label: "mach project info ." })
+        items.push({ kind: "text", value: proj.project_text })
+    end
+    if (proj.deps_text or "") != "" do
+        items.push({ kind: "title", label: "mach dep list ." })
+        items.push({ kind: "text", value: proj.deps_text })
+    end
+    if last_check != nil do
+        items.push({ kind: "title", label: "Last check" })
+        items.push({ kind: "text", value: probe.format_command_result(last_check as rec) })
+    end
+
+    ret {
+        title: "Mach Project",
+        items: items,
+        actions: [{ id: "check", label: "Check project", about: "Run mach check on the workspace" }]
+    }
+end
+
+# build details for the LSP item
+# ---
+# ret: details record
+fun lsp_details() any do
+    var compiler: str = probe.compiler_exe()
+    var enabled_str: str = "no"
+    var enabled_fg: str = "muted"
+    if session.setting("lsp_enabled") == true do
+        enabled_str = "yes"
+        enabled_fg = "good"
+    end
+    var items: []any = [
+        { kind: "fact", label: "Enabled", value: enabled_str, fg: enabled_fg },
+        { kind: "fact", label: "Command", value: "{compiler} lsp" },
+        { kind: "fact", label: "Extensions", value: ".mach" },
+        { kind: "fact", label: "Timeout", value: "{session.setting("lsp_timeout")}s" },
+        { kind: "fact", label: "Inject context", value: "{session.setting("inject_context") == true}" },
+        { kind: "text", value: "Registered with slab's lsp extension via role lsp.server.mach for lsp_diagnostics, lsp_definition, lsp_references, lsp_hover, lsp_symbols, and lsp_rename_preview." }
+    ]
+    ret { title: "Mach LSP", items: items }
+end
+
+# build details for a skill topic item by reading live compiler skill output
+# ---
+# topic: skill topic name ("core" or one of SKILL_TOPICS)
+# ret:   details record
+fun skill_details(topic: str) any do
+    var res: rec = probe.skill_read(topic)
+    if not res.ok do
+        ret {
+            title: "Mach Skill: {topic}",
+            items: [{ kind: "fact", label: "Error", value: res.error, fg: "bad" }]
+        }
+    end
+    ret {
+        title: "Mach Skill: {topic}",
+        items: [{ kind: "text", format: "markdown", value: res.text }]
+    }
+end
+
+# view.mach details callback
+# ---
+# id:  sidebar item id
+# ret: details record or nil
+fun mach_details(id: str) any do
+    if id == "compiler" do
+        ret compiler_details()
+    end
+    if id == "project" do
+        ret project_details()
+    end
+    if id == "lsp" do
+        ret lsp_details()
+    end
+    if text.starts(id, "skill:") and id.len >= 7 do
+        ret skill_details(id[7..])
+    end
+    ret nil
+end
+
+# view.mach action callback
+# ---
+# id:  item id
+# act: action id ("recheck" or "check")
+# _:   unused action value
+fun mach_act(id: str, act: str, _: any) do
+    if act == "recheck" do
+        var compiler: str = probe.compiler_exe()
+        probe.clear_probe_cache(compiler)
+        clear_project_cache()
+        probe.probe_compiler(compiler, true)
+        ret
+    end
+    if act == "check" do
+        var res: rec = tools.run_check()
+        last_check = res
+        clear_project_cache()
+        if res.ended == "error" do
+            journal.append("note", { text: res.error })
+            ret
+        end
+        if res.ok do
+            journal.append("note", { text: "mach check passed" })
+        end
+        or do
+            journal.append("note", { text: probe.format_command_result(res) })
+        end
+    end
+end
+
+# sidebar view instance for Mach
+var mach_view: view.view = view.view{
+    name: "mach",
+    list: mach_list,
+    details: mach_details,
+    act: mach_act
+}
+
+# split a command argument string into first word and remainder
+# ---
+# raw: raw command arguments text
+# ret: { head, rest }
+fun split_head(raw: str) rec do
+    var trimmed: str = text.trim(raw)
+    if trimmed == "" do
+        ret { head: "", rest: "" }
+    end
+    var space: int = text.find(trimmed, " ")
+    if space == 0 do
+        ret { head: text.lower(trimmed), rest: "" }
+    end
+    var head: str = ""
+    if space > 1 do
+        head = text.lower(trimmed[..(space - 1)])
+    end
+    var rest: str = ""
+    if space < trimmed.len do
+        rest = text.trim(trimmed[(space + 1)..])
+    end
+    ret { head: head, rest: rest }
+end
+
+# command.mach handler (/mach)
+# ---
+# sent: { text } command payload
+# ret:  nil
+fun mach_command(sent: any) any do
+    var raw: str = text.trim((sent or {}).text or "")
+    if raw == "" do
+        journal.tell("view.show", { name: "mach" })
+        ret nil
+    end
+
+    var parts: rec = split_head(raw)
+    var sub: str = parts.head as str
+    var rest: str = parts.rest as str
+
+    if sub == "skill" do
+        var res: rec = probe.skill_read(rest)
+        if not res.ok do
+            journal.append("note", { text: res.error })
+            ret nil
+        end
+        journal.append("note", { text: text.trim(res.text as str) })
+        ret nil
+    end
+
+    if sub == "info" do
+        var failure: err = try do
+            var out: any = tools.info_tool({ what: "all" })
+            journal.append("note", { text: out })
+        end
+        if failure != nil do
+            journal.append("note", { text: failure.message })
+        end
+        ret nil
+    end
+
+    if sub == "check" do
+        var failure: err = try do
+            var out: any = tools.check_tool({ path: rest })
+            journal.append("note", { text: out })
+        end
+        if failure != nil do
+            journal.append("note", { text: failure.message })
+        end
+        ret nil
+    end
+
+    if sub == "deps" do
+        var failure: err = try do
+            var out: any = tools.info_tool({ what: "deps" })
+            journal.append("note", { text: out })
+        end
+        if failure != nil do
+            journal.append("note", { text: failure.message })
+        end
+        ret nil
+    end
+
+    journal.append("note", { text: "Usage: /mach [skill [topic] | info | check [path] | deps]" })
+    ret nil
+end
