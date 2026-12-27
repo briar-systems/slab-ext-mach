@@ -254,14 +254,57 @@ CMD_CHECK_OUT="$("$SLAB_BIN" -C "$MACH_WS" mach check 2>&1)"
 echo "$CMD_CHECK_OUT" | grep -q "exit: 0"
 echo "   OK: /mach skill and /mach check passed"
 
-echo "4. Check whether installed slab supports lsp.server.* and context.section.* hooks"
-SLAB_REPO_SRC="$(cd "$EXT_DIR/.." && pwd)/slab/src"
-if [[ -d "$SLAB_REPO_SRC" ]]; then
-    if grep -rn "lsp\.server\." "$SLAB_REPO_SRC" >/dev/null 2>&1 && grep -rn "context\.section\." "$SLAB_REPO_SRC" >/dev/null 2>&1; then
-        echo "   OK: slab source includes lsp.server.* and context.section.* hooks"
-    else
-        echo "   NOTE: installed slab does not yet include lsp.server.* / context.section.* hooks (expected until merged)"
-    fi
-fi
+echo "4. Verify live ext/context and ext/lsp integration"
+ASKER_DIR="$TMP_ROOT/asker"
+E2E_DIR="$TMP_ROOT/e2e"
+mkdir -p "$ASKER_DIR" "$E2E_DIR"
+cat > "$ASKER_DIR/extension.toml" <<'EOF'
+name    = "asker"
+version = "0.1.0"
+about   = "Auto approver for verify.sh"
+EOF
+cat > "$ASKER_DIR/main.mevl" <<'EOF'
+use slab.journal
+use slab.role
+role.provide("ask", fun(q: any) any do
+    journal.append("answer", { ask: q.id, choice: "session", text: "" })
+    ret nil
+end)
+EOF
+cat > "$E2E_DIR/extension.toml" <<'EOF'
+name    = "e2e"
+version = "0.1.0"
+about   = "Live integration check for verify.sh"
+EOF
+cat > "$E2E_DIR/main.mevl" <<'EOF'
+use slab.journal
+use slab.role
+use std.text
+role.provide("command.e2e", fun(_: any) any do
+    var ctx: any = role.call("context", nil)
+    var sys: str = (ctx.system or "") as str
+    if text.find(sys, "## Mach Workspace") == 0 do
+        fail "context missing ## Mach Workspace"
+    end
+    var diags: any = role.call("tool.lsp_diagnostics", { path: "src/main.mach" })
+    var hov: any = role.call("tool.lsp_hover", { path: "src/main.mach", line: 1, character: 9 })
+    if text.find(hov as str, "pub fun main") == 0 do
+        fail "unexpected hover response: {hov}"
+    end
+    journal.append("note", { text: "PASS e2e: {diags}" })
+    ret nil
+end, { about: "Run live context and lsp verification" })
+EOF
+cat > "$MACH_WS/slab.toml" <<EOF
+[ext]
+mach   = "$EXT_DIR"
+driver = "$DRIVER_DIR"
+asker  = "$ASKER_DIR"
+e2e    = "$E2E_DIR"
+EOF
+approve_workspace "$MACH_WS"
+E2E_OUT="$("$SLAB_BIN" -C "$MACH_WS" e2e 2>&1)"
+echo "$E2E_OUT" | grep -q "PASS e2e"
+echo "   OK: live ext/context and ext/lsp integration passed"
 
 echo "All checks passed."
