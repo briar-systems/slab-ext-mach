@@ -1,0 +1,26 @@
+{
+    "language": "mach",
+    "file": "src/lib/sample.mach",
+    "definition": {
+        "of": "= one",
+        "in": "src/one.mach"
+    },
+    "symbol": {
+        "query": "one",
+        "in": "src/one.mach"
+    },
+    "mistakes": [
+        {
+            "path": "src/lib/sample.mach",
+            "old": "val n: i64",
+            "new": "val n: i32",
+            "said": "type.mismatch"
+        },
+        {
+            "path": "src/one.mach",
+            "old": "fun one()",
+            "new": "fun gone()",
+            "said": "one"
+        }
+    ]
+}

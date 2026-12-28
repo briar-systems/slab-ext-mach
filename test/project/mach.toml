@@ -1,0 +1,23 @@
+[project]
+id = "sample"
+version = "0.1.0"
+mach = "^8"
+src = "src"
+work = "out/{target.name}/{profile.name}"
+
+[target.linux-x86_64]
+arch = "x86_64"
+sys = "linux"
+abi = "sysv64"
+
+[profile.debug]
+default = true
+optimize = false
+debug = true
+simd = "scalarize"
+
+[artifact.sample]
+kind = "static"
+entry = "lib/sample.mach"
+targets = ["*"]
+out = "{project.work}/libsample.a"

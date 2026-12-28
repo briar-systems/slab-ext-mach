@@ -4,29 +4,29 @@ Mach language support extension for [slab](https://github.com/briar-systems/slab
 
 Provides:
 
-- **LSP integration** (`lsp.server.mach`): registers `mach lsp` for `.mach` files with `slab`'s built-in `lsp` extension (`lsp_diagnostics`, `lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_symbols`, `lsp_rename_preview`).
-- **Workspace context** (`context.section.mach`): injects installed compiler version, project configuration, skill reminder, and LSP availability into the system prompt only inside Mach workspaces (`mach.toml` or `*.mach`).
-- **Read-only tools**: `mach_skill`, `mach_info`, `mach_help`, and `mach_check`.
-- **Sidebar view and `/mach` command**: live compiler probe, project and dependency summary, LSP configuration, and browsable compiler skills.
+- **Language server**: `mach lsp` for `.mach` files, through slab's `lsp` tools (`lsp_diagnostics`, `lsp_definition` and so on). It works in every project that has Mach somewhere, on the project a file is in.
+- **Project check**: slab offers `mach check .` as a value for `check.command`. It never runs unless you choose it.
+
+In a workspace with Mach in it (`mach.toml` or `*.mach`), and only there, since tools take room in every request to the model:
+
+- **Tools** that only read: `mach_skill`, `mach_info`, `mach_help` and `mach_check`.
+- **A section of the system prompt** with the compiler version, the project configuration and a reminder of the skills.
+- **A sidebar view** with the compiler, the project and its dependencies, and the skills.
+
+Slab looks for Mach when it starts, so restart it after you add the first Mach file to a workspace.
 
 ## Installation
 
-Add the extension to your `slab.toml` (user config or project config):
-
-```toml
-[ext]
-mach = "https://github.com/briar-systems/slab-ext-mach"
-```
-
-Then review permissions and approve it:
-
 ```sh
-slab approve
+slab install https://github.com/briar-systems/slab-ext-mach
 ```
 
-`mach` declares `requires = ["lsp"]`, so enabling it automatically enables `slab`'s built-in `lsp` extension unless explicitly disabled.
+slab shows the permissions and asks. The extension requires slab's built-in `lsp` extension, which is enabled with it. Before the server starts in a project, slab asks once more.
 
 ## Settings
+
+To disable the server or to change how it is started, set `[setting.lsp.servers.mach]`, as with any other language.
+
 
 Configure settings under `[setting.mach]` in `slab.toml` or via `slab -s mach.<key>=<value>`:
 
@@ -36,8 +36,6 @@ Configure settings under `[setting.mach]` in `slab.toml` or via `slab -s mach.<k
 | `target` | `text` | `""` | Default Mach target (`-t`) |
 | `profile` | `text` | `""` | Default Mach profile (`-p`) |
 | `artifact` | `text` | `""` | Default Mach artifact (`-a`) |
-| `lsp_enabled` | `switch` | `true` | Register `mach lsp` with `slab`'s `lsp` extension |
-| `lsp_timeout` | `number` | `15` | LSP request timeout in seconds (`1` to `300`) |
 | `inject_context` | `switch` | `true` | Inject Mach workspace metadata and skill index into the system prompt in Mach workspaces |
 
 ## Permissions
@@ -71,7 +69,7 @@ All tools are marked `is_read_only = true`:
 
 ## Roles
 
-- `lsp.server.mach`: handles `describe`, `start`, `write`, `look`, `wait_output`, `close_input`, and `stop` for `ext/lsp`.
+- `language.mach`, `lsp.server.mach`: from `slab.language`
 - `context.section.mach`: returns `{ heading, text }` in Mach workspaces when `inject_context` is true, or `nil` otherwise.
 - `tool.mach_skill`, `tool.mach_info`, `tool.mach_help`, `tool.mach_check`
 - `view.mach`, `command.mach`
@@ -82,4 +80,10 @@ Run the verification script in an isolated temporary workspace:
 
 ```sh
 ./test/verify.sh
+```
+
+To test the language server itself, install `example/language-check` from the slab repository and run:
+
+```sh
+slab -C test/project language-check
 ```

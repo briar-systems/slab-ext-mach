@@ -18,8 +18,7 @@ if [[ -z "$MACH_BIN" ]]; then
 fi
 
 export HOME="$TMP_ROOT/home"
-export XDG_CONFIG_HOME="$TMP_ROOT/config"
-mkdir -p "$HOME" "$XDG_CONFIG_HOME/slab"
+mkdir -p "$HOME/.slab"
 
 approve_workspace() {
     local ws="$1"
@@ -68,19 +67,9 @@ fun run_tests(sent: any) any do
         var sec: any = role.call("context.section.mach", { folder: ".", model: "test", tools: [] })
         assert(sec == nil, "context.section.mach must return nil in non-Mach workspace")
 
-        var desc: any = role.call("lsp.server.mach", { op: "describe" })
-        assert(desc.enabled == true, "lsp_enabled default must be true")
-        assert(desc.timeout == 15, "lsp_timeout default must be 15")
-        assert((desc.extensions as []any)[1] == ".mach", "extensions must include .mach")
-        assert(desc.language_ids[".mach"] == "mach", "language_ids must map .mach to mach")
-
-        var info_proj: any = role.call("tool.mach_info", { what: "project" })
-        assert(text.find(info_proj as str, "No mach.toml") > 0, "mach_info project should report missing mach.toml")
-
-        var chk_err: err = try do
-            role.call("tool.mach_check", {})
-        end
-        assert(chk_err != nil, "mach_check without mach.toml or path should fail cleanly")
+        assert(role.list("tool.mach_").len == 0, "a project without Mach must not get the tools")
+        assert(role.list("view.mach").len == 0, "a project without Mach must not get the view")
+        assert(role.list("lsp.server.mach").len == 1, "the language must be there in every project")
 
         journal.append("note", { text: "PASS nonmach" })
         ret nil
@@ -91,7 +80,6 @@ fun run_tests(sent: any) any do
         assert(sec != nil, "context.section.mach must return a section in Mach workspace")
         assert(sec.heading == "## Mach Workspace", "heading mismatch")
         assert(text.find(sec.text as str, "mach_skill") > 0, "section must mention mach_skill")
-        assert(text.find(sec.text as str, "lsp_diagnostics") > 0, "section must mention lsp_diagnostics")
 
         var sk: any = role.call("tool.mach_skill", {})
         assert(text.find(sk as str, "Mach 8") > 0, "mach_skill core failed")
@@ -112,39 +100,10 @@ fun run_tests(sent: any) any do
         var chk_proj: any = role.call("tool.mach_check", {})
         assert(text.find(chk_proj as str, "exit: 0") > 0, "mach_check project failed: {chk_proj}")
 
-        var bad_start: err = try do
-            role.call("lsp.server.mach", { op: "start", command: ["sh", "-c", "echo pwn"] })
-        end
-        assert(bad_start != nil, "lsp.server.mach must refuse non-compiler commands")
-
-        var bad_look: err = try do
-            role.call("lsp.server.mach", { op: "look", job: 999999, offset: 0 })
-        end
-        assert(bad_look != nil, "lsp.server.mach must refuse unowned job ids")
-
-        var started: any = role.call("lsp.server.mach", { op: "start", command: ["mach", "lsp"] })
-        var job: int = started.job as int
-        assert(job > 0, "expected positive job id")
-
-        var init_body: str = "\{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":\{\"processId\":null,\"rootUri\":null,\"capabilities\":\{}}}"
-        var frame: str = "Content-Length: {init_body.len}\r\n\r\n{init_body}"
-        role.call("lsp.server.mach", { op: "write", job: job, data: frame })
-        role.call("lsp.server.mach", { op: "wait_output", job: job, wait_ms: 2000, poll_ms: 50 })
-        var looked: any = role.call("lsp.server.mach", { op: "look", job: job, offset: 0 })
-        assert(text.find((looked.output or "") as str, "capabilities") > 0, "expected capabilities in mach lsp response")
-        role.call("lsp.server.mach", { op: "close_input", job: job })
-        role.call("lsp.server.mach", { op: "stop", job: job })
-
-        var double_stop: err = try do
-            role.call("lsp.server.mach", { op: "stop", job: job })
-        end
-        assert(double_stop != nil, "stopping already-stopped job must fail")
-
         role.call("view.mach", {})
         role.call("view.mach", { id: "skill:cli", open: true })
         role.call("view.mach", { id: "project", open: true })
         role.call("view.mach", { id: "compiler", open: true })
-        role.call("view.mach", { id: "lsp", open: true })
 
         journal.append("note", { text: "PASS mach" })
         ret nil
@@ -186,7 +145,7 @@ NON_MACH_OUT="$("$SLAB_BIN" -C "$NON_MACH_WS" verify nonmach 2>&1)"
 echo "$NON_MACH_OUT" | grep -q "PASS nonmach"
 echo "   OK: slab list and non-Mach checks passed"
 
-echo "2. Verify Mach workspace tools, LSP role, context section, and view"
+echo "2. Verify Mach workspace tools, context section, and view"
 MACH_WS="$TMP_ROOT/mach-proj"
 mkdir -p "$MACH_WS/src"
 cat > "$MACH_WS/mach.toml" <<'EOF'

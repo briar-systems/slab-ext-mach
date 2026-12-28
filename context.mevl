@@ -60,13 +60,6 @@ fun build_section(input: any) any do
 
     lines.push("Skills: call `mach_skill` before writing or reviewing `.mach` source or `mach.toml`. Omit `topic` for the core guide, or pass one of `cli`, `std`, `comptime`, `asm`, `ffi`, `secrecy`, `gpu` (or `topic/reference` such as `cli/manifest`).")
 
-    if session.setting("lsp_enabled") == true do
-        lines.push("LSP: `{compiler} lsp` is registered for `.mach` files via `lsp_diagnostics`, `lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_symbols`, and `lsp_rename_preview`.")
-    end
-    or do
-        lines.push("LSP: disabled (`mach.lsp_enabled` is false).")
-    end
-
     ret {
         heading: "## Mach Workspace",
         text: text.join(lines, "\n")
