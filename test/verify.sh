@@ -47,10 +47,14 @@ cat > "$DRIVER_DIR/extension.toml" <<'EOF'
 name    = "driver"
 version = "0.1.0"
 about   = "Temporary test driver for mach extension roles"
+
+[grant]
+write = ["."]
 EOF
 
 cat > "$DRIVER_DIR/main.mevl" <<'EOF'
 use std.text
+use zunk.file
 use zunk.journal
 use zunk.role
 
@@ -60,6 +64,17 @@ fun assert(cond: bool, msg: str) do
     end
 end
 
+# count the Mach tools that a request to the model would have
+fun tools_offered() int do
+    var count: int = 0
+    for tool in role.call("context.tools", {}) do
+        if text.starts(tool.name, "mach_") and tool.is_on do
+            count = count + 1
+        end
+    end
+    ret count
+end
+
 fun run_tests(sent: any) any do
     var mode: str = text.trim((sent or {}).text or "")
 
@@ -67,9 +82,13 @@ fun run_tests(sent: any) any do
         var sec: any = role.call("context.section.mach", { folder: ".", model: "test", tools: [] })
         assert(sec == nil, "context.section.mach must return nil in non-Mach workspace")
 
-        assert(role.list("tool.mach_").len == 0, "a project without Mach must not get the tools")
-        assert(role.list("view.mach").len == 0, "a project without Mach must not get the view")
+        assert(tools_offered() == 0, "a project without Mach must not get the tools")
         assert(role.list("lsp.server.mach").len == 1, "the language must be there in every project")
+
+        # the first Mach file counts from the next request on
+        file.write("src/first.mach", "# the first file\n")
+        assert(tools_offered() == 4, "the tools must be offered once there is a Mach file")
+        assert(role.call("context.section.mach", { folder: ".", model: "test", tools: [] }) != nil, "and so must the section")
 
         journal.append("note", { text: "PASS nonmach" })
         ret nil
@@ -79,6 +98,7 @@ fun run_tests(sent: any) any do
         var sec: any = role.call("context.section.mach", { folder: ".", model: "test", tools: [] })
         assert(sec != nil, "context.section.mach must return a section in Mach workspace")
         assert(sec.heading == "## Mach Workspace", "heading mismatch")
+        assert(tools_offered() == 4, "a Mach project must get the tools")
         assert(text.find(sec.text as str, "mach_skill") > 0, "section must mention mach_skill")
 
         var sk: any = role.call("tool.mach_skill", {})

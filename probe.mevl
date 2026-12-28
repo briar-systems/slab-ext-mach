@@ -2,6 +2,7 @@
 
 use std.math
 use std.text
+use std.time
 use zunk.file
 use zunk.process
 use zunk.session
@@ -69,25 +70,57 @@ fun has_manifest() bool do
     ret file.hash("mach.toml") != nil
 end
 
-# check whether any .mach source files exist in the workspace
+# how long one look for Mach sources may take, in seconds. a larger workspace is looked through over
+# several of them
+var LOOK_SECONDS: num = 0.5
+# a workspace without Mach is looked through again after this many times as long as that took
+var REST_TIMES: num = 50
+
+# whether Mach was seen. it stays, so what the model is offered does not go back and forth
+var is_found: bool = false
+# a Mach source that zunk wrote, or "". writing it may have failed
+var noted: str = ""
+# where the next look goes on, or nil for the start
+var look_next: str = nil
+# how many seconds the looks since the start took
+var look_took: num = 0
+# when the workspace may be looked through again, on the clock of std.time
+var rest_until: num = 0
+
+# take note of a file that is about to be written, which the next look checks first
 # ---
-# ret: true when at least one .mach file is found
-fun has_mach_files() bool do
-    var found: rec = {}
-    var failure: err = try do
-        found = file.find(".", { name: "*.mach", git: true, most: 1 })
+# path: its path
+fun file_note(path: str) do
+    if not is_found and text.ends(path, ".mach") do
+        noted = path
     end
-    if failure != nil do
-        ret false
+end
+
+# look at the next files for a Mach source
+fun look_take() do
+    var began: num = time.clock()
+    var got: any = file.find(".", { name: "*.mach", git: true, most: 1, seconds: LOOK_SECONDS, from: look_next })
+    look_took = look_took + time.clock() - began
+    is_found = got.files.len > 0
+    look_next = got.next
+    if not got.more do
+        look_next = nil
+        rest_until = time.clock() + look_took * REST_TIMES
+        look_took = 0
     end
-    ret (found.files as []any).len > 0
 end
 
 # check whether the workspace is a Mach project or holds Mach sources
 # ---
-# ret: true when mach.toml or a .mach file is present
+# ret: true when mach.toml or a .mach file is there, or was before
 fun is_mach_workspace() bool do
-    ret has_manifest() or has_mach_files()
+    if not is_found do
+        is_found = has_manifest() or (noted != "" and file.look(noted).kind == "file")
+    end
+    if not is_found and time.clock() >= rest_until do
+        look_take()
+    end
+    ret is_found
 end
 
 # extract the first non-empty line from command output

@@ -80,8 +80,12 @@ end
 
 # view.mach list callback
 # ---
-# ret: { sum, items } for the Mach sidebar view
+# ret: { sum, items } for the Mach sidebar view, without any items while the project has no Mach
 fun mach_list() any do
+    if not probe.is_mach_workspace() do
+        ret { sum: "", items: [] }
+    end
+
     var compiler: str = probe.compiler_exe()
     var comp_info: rec = probe.probe_compiler(compiler)
 

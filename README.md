@@ -13,7 +13,9 @@ In a workspace with Mach in it (`mach.toml` or `*.mach`), and only there, since 
 - **A section of the system prompt** with the compiler version, the project configuration and a reminder of the skills.
 - **A sidebar view** with the compiler, the project and its dependencies, and the skills.
 
-Zunk looks for Mach when it starts, so restart it after you add the first Mach file to a workspace.
+The first Mach file you add counts from the next request to the model on, without a restart. In a project without Mach that takes long to look through, one that zunk did not write itself can take a little longer to be found.
+
+This needs zunk 0.2.0 or newer. An older one offers the tools in every project.
 
 ## Installation
 
@@ -72,6 +74,7 @@ All tools are marked `is_read_only = true`:
 - `language.mach`, `lsp.server.mach`: from `zunk.language`
 - `context.section.mach`: returns `{ heading, text }` in Mach workspaces when `inject_context` is true, or `nil` otherwise.
 - `tool.mach_skill`, `tool.mach_info`, `tool.mach_help`, `tool.mach_check`
+- `applies.mach`: whether the workspace has Mach, which decides whether the tools are offered
 - `view.mach`, `command.mach`
 
 ## Verification
