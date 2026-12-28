@@ -29,83 +29,104 @@ role.provide("command.mach", view.mach_command, {
     about: "Open the Mach sidebar view, or run skill, info, check, or deps subcommands"
 })
 
-# every request to the model has the tools in it, so other projects are spared them
-if probe.is_mach_workspace() do
-    role.provide("tool.mach_skill", tools.skill_tool, {
-        is_read_only: true,
-        about: "Read embedded Mach compiler skills and topic guides via mach skill. Call before writing or reviewing .mach source or mach.toml.",
-        input: {
-            type: "object",
-            properties: {
-                topic: {
-                    type: "string",
-                    description: "Optional skill topic or topic/reference (e.g. cli, std, comptime, asm, ffi, secrecy, gpu, or cli/manifest). Omit or pass empty string for the core Mach guide and topic index."
-                }
+# every request to the model has the tools in it, so projects without Mach are spared them
+role.provide("applies.mach", fun(_: any) any do
+    var was_found: bool = probe.is_found
+    if probe.is_mach_workspace() do
+        if not was_found do
+            view.mach_view.tell()
+        end
+        ret nil
+    end
+    ret "The project has no mach.toml and no .mach file yet. Do without the Mach tools."
+end)
+
+role.provide("tool.mach_skill", tools.skill_tool, {
+    applies: "mach",
+    is_read_only: true,
+    about: "Read embedded Mach compiler skills and topic guides via mach skill. Call before writing or reviewing .mach source or mach.toml.",
+    input: {
+        type: "object",
+        properties: {
+            topic: {
+                type: "string",
+                description: "Optional skill topic or topic/reference (e.g. cli, std, comptime, asm, ffi, secrecy, gpu, or cli/manifest). Omit or pass empty string for the core Mach guide and topic index."
             }
         }
-    })
+    }
+})
 
-    role.provide("tool.mach_info", tools.info_tool, {
-        is_read_only: true,
-        about: "Inspect installed Mach compiler version, project metadata (mach project info), dependencies (mach dep list), and supported targets (mach info targets).",
-        input: {
-            type: "object",
-            properties: {
-                what: {
-                    type: "string",
-                    enum: ["all", "version", "project", "targets", "deps"],
-                    description: "Which metadata to inspect. Defaults to \"all\"."
-                }
+role.provide("tool.mach_info", tools.info_tool, {
+    applies: "mach",
+    is_read_only: true,
+    about: "Inspect installed Mach compiler version, project metadata (mach project info), dependencies (mach dep list), and supported targets (mach info targets).",
+    input: {
+        type: "object",
+        properties: {
+            what: {
+                type: "string",
+                enum: ["all", "version", "project", "targets", "deps"],
+                description: "Which metadata to inspect. Defaults to \"all\"."
             }
         }
-    })
+    }
+})
 
-    role.provide("tool.mach_help", tools.help_tool, {
-        is_read_only: true,
-        about: "Read Mach compiler CLI help via mach --help or mach help <command>.",
-        input: {
-            type: "object",
-            properties: {
-                command: {
-                    type: "string",
-                    description: "Optional Mach subcommand name (e.g. build, check, test, project, dep, lsp). Omit for top-level help."
-                }
+role.provide("tool.mach_help", tools.help_tool, {
+    applies: "mach",
+    is_read_only: true,
+    about: "Read Mach compiler CLI help via mach --help or mach help <command>.",
+    input: {
+        type: "object",
+        properties: {
+            command: {
+                type: "string",
+                description: "Optional Mach subcommand name (e.g. build, check, test, project, dep, lsp). Omit for top-level help."
             }
         }
-    })
+    }
+})
 
-    role.provide("tool.mach_check", tools.check_tool, {
-        is_read_only: true,
-        about: "Check a Mach project with mach check . or syntax-check a single file with mach check --syntax <path> without writing artifacts.",
-        input: {
-            type: "object",
-            properties: {
-                path: {
-                    type: "string",
-                    description: "Optional single .mach file path for syntax checking via --syntax. Omit to type-check the workspace project."
-                },
-                target: {
-                    type: "string",
-                    description: "Optional target selector override (-t). Defaults to mach.target setting or manifest default."
-                },
-                profile: {
-                    type: "string",
-                    description: "Optional profile selector override (-p). Defaults to mach.profile setting or manifest default."
-                },
-                artifact: {
-                    type: "string",
-                    description: "Optional artifact selector override (-a). Defaults to mach.artifact setting or manifest default."
-                }
+role.provide("tool.mach_check", tools.check_tool, {
+    applies: "mach",
+    is_read_only: true,
+    about: "Check a Mach project with mach check . or syntax-check a single file with mach check --syntax <path> without writing artifacts.",
+    input: {
+        type: "object",
+        properties: {
+            path: {
+                type: "string",
+                description: "Optional single .mach file path for syntax checking via --syntax. Omit to type-check the workspace project."
+            },
+            target: {
+                type: "string",
+                description: "Optional target selector override (-t). Defaults to mach.target setting or manifest default."
+            },
+            profile: {
+                type: "string",
+                description: "Optional profile selector override (-p). Defaults to mach.profile setting or manifest default."
+            },
+            artifact: {
+                type: "string",
+                description: "Optional artifact selector override (-a). Defaults to mach.artifact setting or manifest default."
             }
         }
-    })
+    }
+})
 
-    view.mach_view.provide({
-        title: "Mach",
-        about: "Show Mach compiler status, project info, LSP status, and embedded compiler skills",
-        empty: "Mach extension active"
-    })
-end
+view.mach_view.provide({
+    title: "Mach",
+    about: "Show Mach compiler status, project info, LSP status, and embedded compiler skills",
+    empty: "This project has no Mach files yet"
+})
+
+# the first Mach file counts from the next request on. one that an agent wrote in a folder of its own is
+# not in this project
+journal.on("effect.write", fun(entry: any) do
+    if entry.data.folder == nil and entry.data.after != nil do
+        probe.file_note(entry.data.path)
+    end
+end)
 
 journal.on("setting", fun(entry: any) do
     if entry.data is rec and entry.data.extension == "mach" do
