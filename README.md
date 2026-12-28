@@ -1,11 +1,11 @@
-# slab-ext-mach
+# zunk-ext-mach
 
-Mach language support extension for [slab](https://github.com/briar-systems/slab).
+Mach language support extension for [zunk](https://github.com/briar-systems/zunk).
 
 Provides:
 
-- **Language server**: `mach lsp` for `.mach` files, through slab's `lsp` tools (`lsp_diagnostics`, `lsp_definition` and so on). It works in every project that has Mach somewhere, on the project a file is in.
-- **Project check**: slab offers `mach check .` as a value for `check.command`. It never runs unless you choose it.
+- **Language server**: `mach lsp` for `.mach` files, through zunk's `lsp` tools (`lsp_diagnostics`, `lsp_definition` and so on). It works in every project that has Mach somewhere, on the project a file is in.
+- **Project check**: zunk offers `mach check .` as a value for `check.command`. It never runs unless you choose it.
 
 In a workspace with Mach in it (`mach.toml` or `*.mach`), and only there, since tools take room in every request to the model:
 
@@ -13,22 +13,22 @@ In a workspace with Mach in it (`mach.toml` or `*.mach`), and only there, since 
 - **A section of the system prompt** with the compiler version, the project configuration and a reminder of the skills.
 - **A sidebar view** with the compiler, the project and its dependencies, and the skills.
 
-Slab looks for Mach when it starts, so restart it after you add the first Mach file to a workspace.
+Zunk looks for Mach when it starts, so restart it after you add the first Mach file to a workspace.
 
 ## Installation
 
 ```sh
-slab install https://github.com/briar-systems/slab-ext-mach
+zunk install https://github.com/briar-systems/zunk-ext-mach
 ```
 
-slab shows the permissions and asks. The extension requires slab's built-in `lsp` extension, which is enabled with it. Before the server starts in a project, slab asks once more.
+zunk shows the permissions and asks. The extension requires zunk's built-in `lsp` extension, which is enabled with it. Before the server starts in a project, zunk asks once more.
 
 ## Settings
 
 To disable the server or to change how it is started, set `[setting.lsp.servers.mach]`, as with any other language.
 
 
-Configure settings under `[setting.mach]` in `slab.toml` or via `slab -s mach.<key>=<value>`:
+Configure settings under `[setting.mach]` in `zunk.toml` or via `zunk -s mach.<key>=<value>`:
 
 | Setting | Kind | Default | Description |
 |---|---|---|---|
@@ -69,7 +69,7 @@ All tools are marked `is_read_only = true`:
 
 ## Roles
 
-- `language.mach`, `lsp.server.mach`: from `slab.language`
+- `language.mach`, `lsp.server.mach`: from `zunk.language`
 - `context.section.mach`: returns `{ heading, text }` in Mach workspaces when `inject_context` is true, or `nil` otherwise.
 - `tool.mach_skill`, `tool.mach_info`, `tool.mach_help`, `tool.mach_check`
 - `view.mach`, `command.mach`
@@ -82,8 +82,8 @@ Run the verification script in an isolated temporary workspace:
 ./test/verify.sh
 ```
 
-To test the language server itself, install `example/language-check` from the slab repository and run:
+To test the language server itself, install `example/language-check` from the zunk repository and run:
 
 ```sh
-slab -C test/project language-check
+zunk -C test/project language-check
 ```

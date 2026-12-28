@@ -1,13 +1,13 @@
-# Mach for slab: its files, its projects and its language server, and what more there is in a
+# Mach for zunk: its files, its projects and its language server, and what more there is in a
 # workspace with Mach in it, which are tools, a section of the system prompt and a sidebar view
 
 use context
 use probe
-use slab.journal
-use slab.language
-use slab.role
 use tools
 use view
+use zunk.journal
+use zunk.language
+use zunk.role
 
 language.add(language.language{
     name: "mach",

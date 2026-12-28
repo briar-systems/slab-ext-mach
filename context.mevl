@@ -1,8 +1,8 @@
 # context.section.mach role implementation for Mach workspaces
 
 use probe
-use slab.session
 use std.text
+use zunk.session
 
 # format the compiler version and skill capability status line
 # ---

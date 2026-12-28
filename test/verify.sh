@@ -5,11 +5,11 @@ EXT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
-SLAB_BIN="${SLAB_BIN:-$(command -v slab || true)}"
+ZUNK_BIN="${ZUNK_BIN:-$(command -v zunk || true)}"
 MACH_BIN="${MACH_BIN:-$(command -v mach || true)}"
 
-if [[ -z "$SLAB_BIN" ]]; then
-    echo "error: slab binary not found on PATH" >&2
+if [[ -z "$ZUNK_BIN" ]]; then
+    echo "error: zunk binary not found on PATH" >&2
     exit 1
 fi
 if [[ -z "$MACH_BIN" ]]; then
@@ -18,21 +18,21 @@ if [[ -z "$MACH_BIN" ]]; then
 fi
 
 export HOME="$TMP_ROOT/home"
-mkdir -p "$HOME/.slab"
+mkdir -p "$HOME/.zunk"
 
 approve_workspace() {
     local ws="$1"
     local attempts=0
     local check_out=""
     while (( attempts < 8 )); do
-        check_out="$("$SLAB_BIN" -C "$ws" approve </dev/null 2>&1 || true)"
+        check_out="$("$ZUNK_BIN" -C "$ws" approve </dev/null 2>&1 || true)"
         if [[ "$check_out" == *"nothing to approve"* ]]; then
             return 0
         fi
-        "$SLAB_BIN" -C "$ws" approve <<< "y" >/dev/null 2>&1 || true
+        "$ZUNK_BIN" -C "$ws" approve <<< "y" >/dev/null 2>&1 || true
         attempts=$((attempts + 1))
     done
-    check_out="$("$SLAB_BIN" -C "$ws" approve </dev/null 2>&1 || true)"
+    check_out="$("$ZUNK_BIN" -C "$ws" approve </dev/null 2>&1 || true)"
     if [[ "$check_out" != *"nothing to approve"* ]]; then
         echo "error: workspace $ws still has unapproved items:" >&2
         echo "$check_out" >&2
@@ -50,9 +50,9 @@ about   = "Temporary test driver for mach extension roles"
 EOF
 
 cat > "$DRIVER_DIR/main.mevl" <<'EOF'
-use slab.journal
-use slab.role
 use std.text
+use zunk.journal
+use zunk.role
 
 fun assert(cond: bool, msg: str) do
     if not cond do
@@ -122,17 +122,17 @@ end
 role.provide("command.verify", run_tests, { about: "Run mach extension verification" })
 EOF
 
-echo "1. Verify extension bundling, approval, slab list, and non-Mach behavior"
+echo "1. Verify extension bundling, approval, zunk list, and non-Mach behavior"
 NON_MACH_WS="$TMP_ROOT/non-mach"
 mkdir -p "$NON_MACH_WS"
-cat > "$NON_MACH_WS/slab.toml" <<EOF
+cat > "$NON_MACH_WS/zunk.toml" <<EOF
 [ext]
 mach   = "$EXT_DIR"
 driver = "$DRIVER_DIR"
 EOF
 
 approve_workspace "$NON_MACH_WS"
-LIST_OUT="$("$SLAB_BIN" -C "$NON_MACH_WS" list)"
+LIST_OUT="$("$ZUNK_BIN" -C "$NON_MACH_WS" list)"
 echo "$LIST_OUT" | grep -q "^mach "
 echo "$LIST_OUT" | grep -q "^lsp "
 if echo "$LIST_OUT" | grep -q "failed to load"; then
@@ -141,9 +141,9 @@ if echo "$LIST_OUT" | grep -q "failed to load"; then
     exit 1
 fi
 
-NON_MACH_OUT="$("$SLAB_BIN" -C "$NON_MACH_WS" verify nonmach 2>&1)"
+NON_MACH_OUT="$("$ZUNK_BIN" -C "$NON_MACH_WS" verify nonmach 2>&1)"
 echo "$NON_MACH_OUT" | grep -q "PASS nonmach"
-echo "   OK: slab list and non-Mach checks passed"
+echo "   OK: zunk list and non-Mach checks passed"
 
 echo "2. Verify Mach workspace tools, context section, and view"
 MACH_WS="$TMP_ROOT/mach-proj"
@@ -178,14 +178,14 @@ pub fun main() i64 {
     ret 0;
 }
 EOF
-cat > "$MACH_WS/slab.toml" <<EOF
+cat > "$MACH_WS/zunk.toml" <<EOF
 [ext]
 mach   = "$EXT_DIR"
 driver = "$DRIVER_DIR"
 EOF
 
 approve_workspace "$MACH_WS"
-MACH_LIST_OUT="$("$SLAB_BIN" -C "$MACH_WS" list)"
+MACH_LIST_OUT="$("$ZUNK_BIN" -C "$MACH_WS" list)"
 echo "$MACH_LIST_OUT" | grep -q "^mach "
 if echo "$MACH_LIST_OUT" | grep -q "failed to load"; then
     echo "error: extension failed to load in Mach workspace:" >&2
@@ -193,13 +193,13 @@ if echo "$MACH_LIST_OUT" | grep -q "failed to load"; then
     exit 1
 fi
 
-MACH_OUT="$("$SLAB_BIN" -C "$MACH_WS" verify mach 2>&1)"
+MACH_OUT="$("$ZUNK_BIN" -C "$MACH_WS" verify mach 2>&1)"
 if ! echo "$MACH_OUT" | grep -q "PASS mach"; then
     echo "$MACH_OUT" >&2
     exit 1
 fi
 
-NOINJECT_OUT="$("$SLAB_BIN" -C "$MACH_WS" -s mach.inject_context=false verify noinject 2>&1)"
+NOINJECT_OUT="$("$ZUNK_BIN" -C "$MACH_WS" -s mach.inject_context=false verify noinject 2>&1)"
 if ! echo "$NOINJECT_OUT" | grep -q "PASS noinject"; then
     echo "$NOINJECT_OUT" >&2
     exit 1
@@ -207,9 +207,9 @@ fi
 echo "   OK: Mach workspace checks passed"
 
 echo "3. Check /mach slash commands"
-CMD_SKILL_OUT="$("$SLAB_BIN" -C "$MACH_WS" mach skill cli 2>&1)"
+CMD_SKILL_OUT="$("$ZUNK_BIN" -C "$MACH_WS" mach skill cli 2>&1)"
 echo "$CMD_SKILL_OUT" | grep -q "Mach compiler commands"
-CMD_CHECK_OUT="$("$SLAB_BIN" -C "$MACH_WS" mach check 2>&1)"
+CMD_CHECK_OUT="$("$ZUNK_BIN" -C "$MACH_WS" mach check 2>&1)"
 echo "$CMD_CHECK_OUT" | grep -q "exit: 0"
 echo "   OK: /mach skill and /mach check passed"
 
@@ -223,8 +223,8 @@ version = "0.1.0"
 about   = "Auto approver for verify.sh"
 EOF
 cat > "$ASKER_DIR/main.mevl" <<'EOF'
-use slab.journal
-use slab.role
+use zunk.journal
+use zunk.role
 role.provide("ask", fun(q: any) any do
     journal.append("answer", { ask: q.id, choice: "session", text: "" })
     ret nil
@@ -236,9 +236,9 @@ version = "0.1.0"
 about   = "Live integration check for verify.sh"
 EOF
 cat > "$E2E_DIR/main.mevl" <<'EOF'
-use slab.journal
-use slab.role
 use std.text
+use zunk.journal
+use zunk.role
 role.provide("command.e2e", fun(_: any) any do
     var ctx: any = role.call("context", nil)
     var sys: str = (ctx.system or "") as str
@@ -254,7 +254,7 @@ role.provide("command.e2e", fun(_: any) any do
     ret nil
 end, { about: "Run live context and lsp verification" })
 EOF
-cat > "$MACH_WS/slab.toml" <<EOF
+cat > "$MACH_WS/zunk.toml" <<EOF
 [ext]
 mach   = "$EXT_DIR"
 driver = "$DRIVER_DIR"
@@ -262,7 +262,7 @@ asker  = "$ASKER_DIR"
 e2e    = "$E2E_DIR"
 EOF
 approve_workspace "$MACH_WS"
-E2E_OUT="$("$SLAB_BIN" -C "$MACH_WS" e2e 2>&1)"
+E2E_OUT="$("$ZUNK_BIN" -C "$MACH_WS" e2e 2>&1)"
 echo "$E2E_OUT" | grep -q "PASS e2e"
 echo "   OK: live ext/context and ext/lsp integration passed"
 

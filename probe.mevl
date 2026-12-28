@@ -1,10 +1,10 @@
 # shared Mach compiler and workspace probing helpers
 
-use slab.file
-use slab.process
-use slab.session
 use std.math
 use std.text
+use zunk.file
+use zunk.process
+use zunk.session
 
 # embedded compiler skill topics exposed alongside the core topic
 var SKILL_TOPICS: []str = ["cli", "std", "comptime", "asm", "ffi", "secrecy", "gpu"]

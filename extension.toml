@@ -1,5 +1,5 @@
 name     = "mach"
-version  = "0.2.0"
+version  = "0.3.0"
 about    = "Mach language support: language server, compiler skills, project tools and a sidebar view"
 requires = ["lsp"]
 

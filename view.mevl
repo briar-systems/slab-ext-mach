@@ -1,11 +1,11 @@
 # sidebar view (view.mach) and /mach command implementation
 
 use probe
-use slab.journal
-use slab.session
-use slab.view
 use std.text
 use tools
+use zunk.journal
+use zunk.session
+use zunk.view
 
 # cached project summary for the sidebar item, cleared on recheck/check/setting changes
 var project_cache: any = nil
