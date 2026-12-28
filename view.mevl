@@ -137,22 +137,6 @@ fun mach_list() any do
         })
     end
 
-    var lsp_on: bool = session.setting("lsp_enabled") == true
-    var lsp_value: str = "disabled"
-    var lsp_fg: str = "muted"
-    if lsp_on do
-        lsp_value = "enabled"
-        lsp_fg = "good"
-    end
-    items.push({
-        id: "lsp",
-        label: "LSP",
-        value: lsp_value,
-        fg: lsp_fg,
-        about: "{compiler} lsp ({session.setting("lsp_timeout")}s timeout)",
-        has_details: true
-    })
-
     items.push({ kind: "title", label: "Skills" })
 
     var topics: []str = ["core"]
@@ -244,28 +228,6 @@ fun project_details() any do
     }
 end
 
-# build details for the LSP item
-# ---
-# ret: details record
-fun lsp_details() any do
-    var compiler: str = probe.compiler_exe()
-    var enabled_str: str = "no"
-    var enabled_fg: str = "muted"
-    if session.setting("lsp_enabled") == true do
-        enabled_str = "yes"
-        enabled_fg = "good"
-    end
-    var items: []any = [
-        { kind: "fact", label: "Enabled", value: enabled_str, fg: enabled_fg },
-        { kind: "fact", label: "Command", value: "{compiler} lsp" },
-        { kind: "fact", label: "Extensions", value: ".mach" },
-        { kind: "fact", label: "Timeout", value: "{session.setting("lsp_timeout")}s" },
-        { kind: "fact", label: "Inject context", value: "{session.setting("inject_context") == true}" },
-        { kind: "text", value: "Registered with slab's lsp extension via role lsp.server.mach for lsp_diagnostics, lsp_definition, lsp_references, lsp_hover, lsp_symbols, and lsp_rename_preview." }
-    ]
-    ret { title: "Mach LSP", items: items }
-end
-
 # build details for a skill topic item by reading live compiler skill output
 # ---
 # topic: skill topic name ("core" or one of SKILL_TOPICS)
@@ -294,9 +256,6 @@ fun mach_details(id: str) any do
     end
     if id == "project" do
         ret project_details()
-    end
-    if id == "lsp" do
-        ret lsp_details()
     end
     if text.starts(id, "skill:") and id.len >= 7 do
         ret skill_details(id[7..])

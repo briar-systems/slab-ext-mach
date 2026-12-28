@@ -1,6 +1,6 @@
 name     = "mach"
-version  = "0.1.0"
-about    = "Mach language support: LSP integration, embedded compiler skills, project inspection, and workspace view"
+version  = "0.2.0"
+about    = "Mach language support: language server, compiler skills, project tools and a sidebar view"
 requires = ["lsp"]
 
 [setting.compiler]
@@ -25,20 +25,6 @@ kind    = "text"
 default = ""
 empty   = "Manifest default"
 about   = "Default Mach artifact."
-
-[setting.lsp_enabled]
-kind    = "switch"
-default = true
-about   = "Register mach lsp with slab's lsp extension."
-
-[setting.lsp_timeout]
-kind    = "number"
-default = 15
-min     = 1
-max     = 300
-step    = 1
-unit    = "seconds"
-about   = "LSP request timeout."
 
 [setting.inject_context]
 kind    = "switch"

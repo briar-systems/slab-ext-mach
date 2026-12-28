@@ -1,0 +1,9 @@
+use sample.one.one;
+
+# twice what one gives
+# ---
+# ret: two
+pub fun two() i64 {
+    val n: i64 = one();
+    ret n * 2;
+}
